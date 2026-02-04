@@ -1,0 +1,207 @@
+import czifile
+from PIL import Image, ImageDraw
+from czifile import CziFile
+import xml.etree.ElementTree as ET
+
+
+
+
+# paths
+czi_path = r"D:\dataset\Malaria datasets\ICMR\Field 2\RA064-1.czi"  # give input to the czi files
+out_path = r"D:\dataset\Malaria datasets\ICMR\Field 2\RA064-1_annotated.jpg"  ## give your output path name
+
+arr = czifile.imread(path)          # (2160, 3840, 3) uint8
+img = Image.fromarray(arr, mode="RGB")
+img.save(out, quality=95)
+
+print("SAVED:", out)
+
+
+from czifile import CziFile
+
+path = r"D:\dataset\Malaria datasets\ICMR\Field 2\RA064-1.czi"
+
+with CziFile(path) as czi:
+    xml = czi.metadata()
+
+print("METADATA_CHARS:", len(xml))
+print("HAS_AREA:", "Area" in xml)
+print("HAS_PERIMETER:", "Perimeter" in xml)
+print("HAS_ANNOTATION:", ("Annotation" in xml) or ("Graphic" in xml) or ("Graphics" in xml))
+
+# optional: save metadata to inspect
+out_xml = r"D:\dataset\Malaria datasets\ICMR\Field 2\RA064-1_metadata.xml"
+with open(out_xml, "w", encoding="utf-8") as f:
+    f.write(xml)
+print("SAVED_XML:", out_xml)
+
+
+
+from czifile import CziFile
+import xml.etree.ElementTree as ET
+
+
+with CziFile(path) as czi:
+    xml = czi.metadata()
+
+root = ET.fromstring(xml)
+
+# Find elements whose tag contains words like Graphics/Graphic/Annotation (namespace-safe)
+hits = []
+for el in root.iter():
+    tag = el.tag.split("}")[-1]  # strip namespace if present
+    if ("Graphic" in tag) or ("Graphics" in tag) or ("Annotation" in tag):
+        hits.append(el)
+
+print("HITS:", len(hits))
+for i, el in enumerate(hits[:5]):  # show first 5 only
+    tag = el.tag.split("}")[-1]
+    txt = (el.text or "").strip()
+    print(f"\n--- HIT {i+1} TAG: {tag} ---")
+    # Print a compact XML snippet of this element (first 1500 chars)
+    snippet = ET.tostring(el, encoding="unicode")
+    print(snippet[:1500])
+
+
+
+
+
+
+
+
+with CziFile(path) as czi:
+    xml = czi.metadata()
+
+root = ET.fromstring(xml)
+
+hits = []
+for el in root.iter():
+    tag = el.tag.split("}")[-1]
+    if ("Graphic" in tag) or ("Graphics" in tag) or ("Annotation" in tag):
+        hits.append(el)
+
+print("HITS:", len(hits))
+
+# save the single hit (or the first one) into its own file
+if hits:
+    snippet = ET.tostring(hits[0], encoding="unicode")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(snippet)
+    print("SAVED_GRAPHICS_XML:", out)
+    print("FIRST_800_CHARS:\n", snippet[:800])
+else:
+    print("NO_GRAPHICS_FOUND")
+
+
+with CziFile(path) as czi:
+    xml = czi.metadata()
+
+keys = ["Pfr", "Area", "Perimeter", "Rectangle", "Polygon", "ROI", "Vertex", "Width", "Height", "X", "Y"]
+
+for k in keys:
+    matches = [m.start() for m in re.finditer(re.escape(k), xml)]
+    print(f"\n{k} -> count={len(matches)} first_pos={matches[0] if matches else None}")
+    if matches:
+        i = matches[0]
+        print(xml[max(0, i-250): i+250])
+
+
+
+
+def tagname(el):
+    return el.tag.split("}")[-1]
+
+with CziFile(path) as czi:
+    xml = czi.metadata()
+
+root = ET.fromstring(xml)
+
+rects = []
+textboxes = []
+
+for el in root.iter():
+    if tagname(el) == "Rectangle":
+        # geometry
+        geom = None
+        for child in el:
+            if tagname(child) == "Geometry":
+                geom = child
+                break
+
+        if geom is not None:
+            def getf(name):
+                for g in geom:
+                    if tagname(g) == name and g.text:
+                        return float(g.text.strip())
+                return None
+
+            left = getf("Left")
+            top = getf("Top")
+            width = getf("Width")
+            height = getf("Height")
+
+            # color (Foreground) if present
+            fg = None
+            for child in el.iter():
+                if tagname(child) == "Foreground" and child.text:
+                    fg = child.text.strip()
+                    break
+
+            rects.append((left, top, width, height, fg))
+
+    if tagname(el) == "TextBox":
+        # Try to capture any Position text inside
+        texts = []
+        positions = []
+        for child in el.iter():
+            if tagname(child) == "Text" and child.text:
+                texts.append(child.text.strip())
+            if tagname(child) == "Position" and child.text:
+                positions.append(child.text.strip().replace("\n", " ").strip())
+        textboxes.append((texts, positions))
+
+print("RECTANGLES_FOUND:", len(rects))
+for i, (l, t, w, h, fg) in enumerate(rects, 1):
+    print(f"RECT {i}: Left={l} Top={t} Width={w} Height={h} Color={fg}")
+
+print("\nTEXTBOXES_FOUND:", len(textboxes))
+for i, (texts, positions) in enumerate(textboxes, 1):
+    print(f"TEXTBOX {i}: TEXTS={texts} POS={positions}")
+
+
+import czifile
+from PIL import Image, ImageDraw
+
+# paths
+czi_path = r"D:\dataset\Malaria datasets\ICMR\Field 2\RA064-1.czi"
+out_path = r"D:\dataset\Malaria datasets\ICMR\Field 2\RA064-1_annotated.jpg"
+
+# 1) read pixels
+arr = czifile.imread(czi_path)  # shape (2160,3840,3) uint8
+img = Image.fromarray(arr, mode="RGB")
+
+# 2) draw overlay using the coordinates you extracted
+draw = ImageDraw.Draw(img)
+
+# rectangle from your output
+left  = 1698.4926884139495
+top   = 911.9460067491573
+width = 255.92800898887493
+height= 251.0  # use 251.0 if your print truncated; else paste exact value
+
+x1 = int(round(left))
+y1 = int(round(top))
+x2 = int(round(left + width))
+y2 = int(round(top + height))
+
+draw.rectangle([x1, y1, x2, y2], outline=(255, 0, 0), width=5)
+
+# text position from your output
+tx = int(round(1763.959505))
+ty = int(round(1173.543307))
+draw.text((tx, ty), "Pfr[a]", fill=(255, 0, 0))
+
+# 3) save
+img.save(out_path, quality=95)
+print("SAVED:", out_path)
+
